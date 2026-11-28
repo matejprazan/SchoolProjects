@@ -1,0 +1,590 @@
+---
+title: "Zápočtový úkol NMSA230"
+author: "Matěj Pražan"
+date: "2026-01-29"
+output:
+  pdf_document:
+      latex_engine: xelatex
+      df_print: paged
+lang: cs-CZ
+header-includes:
+  - \usepackage{float}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set(dev = "quartz_pdf")
+library(knitr)
+library(dplyr)
+library(kableExtra)
+```
+
+## Úvod
+
+V tomto dokumentu řeším zápočtovou úlohu z NMSA230 - Úvod do programování v R. Pro vypracování jsem z webových stránek přednášejícího stáhnul dataset "*california_house_price*". Cílem úkolu je explorativní analýzou zjistit, které veličiny v datasetu mají vliv na cenu domácností v Kalifornii.
+
+```{r stahnuti_dat, include=FALSE}
+# Pokud soubor neexistuje, stáhni ho. Pokud existuje, jen ho načti.
+if (!file.exists("california_house_price.csv")) {
+  web_domaci <- "https://www.karlin.mff.cuni.cz/~vavraj/Rko/domaci/"
+  download.file(paste0(web_domaci, "california_house_price.csv"),
+                "california_house_price.csv")
+  download.file(paste0(web_domaci, "info_california_house_price.txt"), destfile= "info_california_house_price.txt")
+}
+data <- read.csv("california_house_price.csv")
+summary(data)
+```
+
+## 1. část
+
+*Seznamte se s proměnnými. Roztřiďte si je na numerické a kategoriální. Numerické si převeďte do vhodných jednotek. Pro kategoriální zaveďte vhodné kategorizace. Nadefinujte si pro ně hezké popisky včetně jednotek či kategorií. Odstraňte řádky s chybějícími hodnotami. Uznáte-li za vhodné, nadefinujte si nové smysluplné veličiny (např. počet lidí na ložnici či místnost).*
+
+```{r seznameni_promenne}
+# Nastavení proměnné ocean_proximity jako factor a následné zavedení českých popisků
+data$ocean_proximity <- factor(data$ocean_proximity, 
+  levels = c("INLAND", "<1H OCEAN", "NEAR OCEAN", "NEAR BAY", "ISLAND"),
+  labels = c("Vnitrozemí", "<1h od oceánu", "Blízko oceánu", "Blízko zálivu", "Ostrov"))
+
+# Nové sloupce s jednotnými jednotkami [1 000 USD]
+data$price_k <- data$median_house_value / 1000
+data$income_k <- data$median_income * 10
+
+# Průměrný počet místností na jednu domácnost
+data$rooms_per_household <- data$total_rooms / data$households
+
+# Průměrný počet lidí na jednu místnost
+data$pop_per_room <- data$population / data$total_rooms
+
+# Odstranění řádků s chybějícími hodnotami
+data <- na.omit(data)
+
+# Vytvoření hezkých popisků
+hezke_popisky <- c(
+  price_k   = "Mediánová cena [tis. USD]",
+  income_k  = "Mediánový příjem [tis. USD]",
+  latitude = "Z. šířka",
+  longitude = "Z. délka",
+  ocean_proximity = "Vzdálenost od moře",
+  population = "Počet obyvatel",
+  housing_median_age = "Medián věku domácností",
+  total_rooms = "Celkový počet místností",
+  total_bedrooms = "Celkový počet ložnic",
+  households = "Počet domácností v bloku",
+  rooms_per_household = "Průměrný počet místností v domácnosti",
+  pop_per_room = "Průměrný počet obyvatel na jednu místnost",
+  median_house_value = "Medián cen domácností"
+)
+```
+
+```{r cast1_tabulka, echo = FALSE}
+# Vytvoření tabulky s popisem proměnných
+popis_promennych <- data.frame(
+  `Proměnná` = c("latitude", "longitude", "ocean_proximity", "population", 
+                 "housing_median_age", "total_rooms", "total_bedrooms", 
+                 "households", "median_income", "median_house_value", 
+                 "income_k", "price_k", "rooms_per_household", "pop_per_room"),
+  Popis = c("Zeměpisná šířka bloku", "Zeměpisná délka bloku", "Vzdálenost bloku od moře", 
+            "Počet obyvatel bloku", "Medián věku domácností bloku", 
+            "Celkový počet místností v bloku", "Celkový počet ložnic v bloku", 
+            "Počet domácností v bloku", "Medián příjmů domácností v bloku za rok", 
+            "Medián cen domácností v bloku", "Medián příjmů domácností v bloku za rok", 
+            "Medián cen domácností v bloku", "Průměrný počet místností v domácnosti v bloku", 
+            "Průměrný počet lidí na místnost v bloku"),
+  Jednotka = c("Stupně zeměpisné šířky", "Stupně zeměpisné délky", "5 různých kategorií", 
+               "Osoby", "Roky", "Místnosti", "Ložnice", "Domácnosti", "10 000 USD", 
+               "USD", "1 000 USD", "1 000 USD", "Místnosti", "Osoby")
+)
+kable(popis_promennych, 
+      caption = "Přehled a popis proměnných v datasetu",
+      booktabs = TRUE, 
+      align = "ccc")
+```
+
+V tabulce lze vidět všechny proměnné v našem datasetu. Prvních deset je v něm obsaženo hned po stáhnutí, zde jsem pouze zavedl popisky a jedinou kategoriální veličinu ocean_proximity jsem převedl na třídu factor. Jejím pěti kategoriím jsem přiřadil české názvy: "Vnitrozemí", "\<1h od oceánu", "Blízko oceánu", "Blízko zálivu", "Ostrov". Pro veličiny median_income a median_house_value jsem ještě vytvořil ekvivalentní sloupce (income_k, price_k) se sjednocenými jednotkami [1 000 USD]. Nakonec jsem zavedl dvě nové veličiny, průměrný počet místností v domácnosti a průměrný počet lidí na místnost.
+
+## 2. část
+
+*Zapřemýšlejte, jak ze sloupců udávajících polohu napočítat vzdálenost od center známých měst (Los Angeles, San Francisco). Zaveďte si binární veličinu, zda se blok nachází blíže Los Angeles či San Francisku. Zaveďte si kategoriální veličinu udávající, zda je blízko či daleko od těchto měst.*
+
+```{r vzdalenost_od_center}
+#Souřadnice center
+LA <- c(34.05,-118.24); SF <- c(37.73,-122.44) #(latitude,longitude)
+
+#Výpočet vzdálenosti od obou měst (ve stupních)
+data$dist_LA <- sqrt((data$latitude - LA[1])^2 + (data$longitude - LA[2])^2)
+data$dist_SF <- sqrt((data$latitude - SF[1])^2 + (data$longitude - SF[2])^2)
+
+# Binární veličina: Komu je blíž?
+data$closer_to <- ifelse(data$dist_LA < data$dist_SF, "Los Angeles", "San Francisco")
+data$closer_to <- as.factor(data$closer_to)
+
+#Kategoriální veličina: Blízko LA, Blízko SF, Daleko
+hranice <- 0.5
+data$city_reach <- ifelse(data$dist_LA < hranice, "Blízko LA",
+                        ifelse(data$dist_SF < hranice, "Blízko SF", 
+                        "Daleko"))
+data$city_reach <- as.factor(data$city_reach)
+
+#přidám hezké popisky nových veličin
+hezke_popisky["closer_to"] <- "Bližší metropole"
+hezke_popisky["city_reach"] <- "Dostupnost center"
+hezke_popisky["dist_LA"] <- "Vzdálenost od LA"
+hezke_popisky["dist_SF"] <- "Vzdálenost od SF"
+```
+
+Pro výpočet vzdálenosti od center jsem si vyhledal zeměpisné souřadnice obou těchto metropolí. Následně jsem pro výpočet vzdáleností jednotlivých bloků od těchto měst použil Eukleidovskou vzdálenost. To je sice matematicky nepřesné, neboť Země není plochá, nicméně odchylky od reálné vzdálenosti vlivem zakřivení Země budou na takto malém území přijatelné (Kalifornie je v globálním měřítku malé území). Dále jsem vytvořil binární veličinu closer_to určující, zda je blok blíže LA nebo SF. Poté jsem potřeboval nějak kvantifikovat, co znamená "blízko" měst. Zvolil jsem hranici 0.5 stupně, protože to odpovídá zhruba 55 km reálné vzdálenosti, což mi připadá jako rozumná hranice blízkosti/odlehlosti. Na základě této hranice jsem vytvořil kategorickou veličinu city_reach o třech kategoriích: "Blízko LA", "Blízko SF", "Daleko".
+
+## 3. část
+
+*Číselně popište a graficky znázorněte rozdělení mediánové ceny domácnosti. Jaká je její maximální hodnota? Které bloky jí dosahují?*
+
+```{r medianova_cena_domacnost, echo = FALSE}
+# Základní číselné informace do vektoru
+stats_cena <- data.frame(
+  Statistika = c("Minimum", "1. kvartil", "Medián", "Průměr", "3. kvartil", "Maximum", 
+                 "Rozpětí", "Směr. odchylka", "Rozptyl", "IQR", "Počet bloků s max. cenou"),
+  Hodnota = c(
+    min(data$price_k),
+    quantile(data$price_k, 0.25),
+    median(data$price_k),
+    mean(data$price_k),
+    quantile(data$price_k, 0.75),
+    max(data$price_k),
+    max(data$price_k) - min(data$price_k),
+    sd(data$price_k),
+    var(data$price_k),
+    IQR(data$price_k),
+    sum(data$price_k == max(data$price_k))
+  )
+)
+#Tabulka z toho
+kable(stats_cena, 
+      digits = 3, 
+      caption = "Souhrnné statistiky mediánové ceny domů [tis. USD]",
+      col.names = c("Statistický ukazatel", "Hodnota"),
+      format.args = list(big.mark = " "))
+
+# Tabulka prvních 10 bloků, které dosáhly maximální ceny
+max_cena <- max(data$price_k)
+max_blocks <- data[data$price_k == max_cena, ]
+vybrane_sloupce <- c("ocean_proximity", "city_reach", "income_k", "price_k","rooms_per_household","pop_per_room","housing_median_age")
+kable(head(max_blocks[, vybrane_sloupce], 10),
+      caption = "Ukázka bloků dosahujících maximální ceny",
+      col.names = hezke_popisky[vybrane_sloupce])
+```
+
+````{=tex}
+\begin{table}[H]
+\centering
+\caption{Četnost nejdražších bloků podle polohy}
+\begin{minipage}[t]{0.48\textwidth}
+\centering
+```{r cast3_tabulka3, echo=FALSE}
+# Tabulka pro vzdálenost od měst
+library(knitr)
+t_city <- table(max_blocks$city_reach)
+kable(t_city, 
+      col.names = c("Lokalita", "Počet"),
+      format = "latex",
+      booktabs = TRUE)
+```
+\end{minipage} \hfill \begin{minipage}[t]{0.48\textwidth} \centering
+```{r cast3_tabulka4, echo = FALSE }
+# Tabulka pro vzdálenost od oceánu
+t_ocean <- table(max_blocks$ocean_proximity)
+kable(t_ocean, 
+      col.names = c("Oceán", "Počet"),
+      format = "latex",
+      booktabs = TRUE)
+```
+\end{minipage} \end{table}
+````
+
+```{r cast3_tabulka5, echo = FALSE, out.width="95%", fig.align="center"}
+#Grafické znázornění mediánové ceny
+hist(data$price_k, 
+     breaks = 50,               
+     col = "steelblue",         
+     border = "white",          
+     main = "Rozdělení mediánové ceny domácností",
+     xlab = hezke_popisky["price_k"], 
+     ylab = "Četnost (počet bloků)")
+
+# +průměr a medián
+abline(v = mean(data$price_k), col = "red", lwd = 2)
+abline(v = median(data$price_k), col = "purple", lwd = 2, lty = 2)
+
+legend("topright",
+       inset = c(0.15, 0), #vpravo nahoře, trochu doleva
+       legend = c("Průměr", "Medián"), 
+       col = c("red", "purple"),
+       lwd = 2,                        
+       lty = c(1, 2),                  
+       bty = "n")
+```
+
+První věc, čeho je důležité si povšimnout, je, že zde máme dohromady 958 bloků s nejvyšší mediánovou cenou domácnosti v naší tabulce - všechny mají stejnou hodnotu 500 001 USD. To nejspíše znamená, že v této studii byla mediánová cena nemovitostí zastropovaná na 500 000 USD a jakémukoliv bloku, který disponoval cenou vyšší, byla přiřazena hodnota 500 001 USD. Z tabulky 3 (to je vzorek prvních 10 bloků s maximální mediánovou cenou) lze usuzovat, že snad všechny veličiny popisující naše data nabývají různých hodnot i v rámci těchto bloků s maximální mediánovou cenou. Dokonce i mediánový příjem, který bych očekával v těchto blocích výrazně vyšší, než jinde, nabývá celé spektrum hodnot. Na druhou stranu, v těch blocích, kde je nízký mediánový příjem, je nižší počet místností na domácnost a naopak vyšší počet obyvatel na místnost. Tyto hodnoty mohou naznačovat přítomnost nějakého komunitního bydlení v dobré lokalitě, například studentské vysokoškolské koleje. Z dalších tabulek lze vyčíst, že nejvíce těchto bloků se nachází v blízkosti LA, pak téměř shodně v blízkosti SF a daleko od obou těchto měst. Co se týče polohy vůči oceánu lze vidět jednoznačnou převahu kategorie \<1h od oceánu. Ve vnitrozemí je jich pak naopak minimálně. Zřejmě se tedy dá usuzovat, že blízkost oceánu je faktor zvyšující cenu bydlení v bloku. Na obrázku pak vidíme histogram naší sledované veličiny. Povšimneme si velkého zkreslení tím zastropováním maximální hodnoty. Zároveň polohy průměru a mediánu (průměr je výrazně vyšší než medián i přes ono zastropování) implikují pravé zešikmení dat, tedy že oproti normálnímu rozdělení je zde více bloků s velmi vysokou mediánovou cenou.
+
+## 4. část
+
+*Vezměte si podmnožinu těchto domácností a zakreslete jejich polohu, barvou odlište kategoriální veličiny z bodu 2. Zvýrazněte blok sestávající se z jediné domácnosti. Co dalšího o tomto bloku víte? Porovnejte tuto podmnožinu od zbytku, co se týče rozdělení mediánového příjmu a vzdálenosti od moře.*
+
+```{r mapa_kalifornie, echo = FALSE, warning = FALSE, out.width="80%", fig.align="center"}
+
+#Nejdříve zafixujeme ty subsety
+max_blocks <- data[data$price_k == 500.001, ]
+single_house <- max_blocks[max_blocks$households == 1, ]
+
+#+pomocná binární veličina nejdrazší a ostatní
+data$skupina <- ifelse(data$price_k == 500.001, "Nejdražší", "Ostatní")
+
+
+#teď samotná mapa přes ggplot2
+
+library(ggplot2)
+library(maps)
+
+#mapa Kalifornie
+ca_map <- map_data("state", region = "california")
+
+ggplot() +
+  #vrstva mapy
+  geom_polygon(data = ca_map, aes(x = long, y = lat, group = group),
+               fill = "lightgray", color = "black") +
+  
+  #vrstva drahých bloků
+  geom_point(data = max_blocks, 
+             aes(x = longitude, y = latitude, color = city_reach),
+             size = 1, alpha = 0.6) +
+  
+  #vrstva bloku s jednou domácností
+  geom_point(data = single_house, 
+             aes(x = longitude, y = latitude),
+             color = "purple", shape = 1, size = 4, stroke = 1) +
+  coord_fixed(1.3) +
+  theme_void() +
+  labs(title = "Geografické rozložení nejdražších bloků v Kalifornii",
+       subtitle = "Fialovým kruhem zvýrazněn blok s jedinou domácností",
+       color = "") +
+  theme(legend.position = "bottom",
+        plot.title = element_text(hjust = 0.7, face = "bold", size = 14),
+        plot.subtitle = element_text(hjust = 1))
+
+#informace o single_house
+zajimave_sloupce <- c("ocean_proximity", "city_reach", "income_k", "price_k","total_rooms","total_bedrooms", "population","housing_median_age")
+singlehouse_data <- data[data$households == 1, zajimave_sloupce]
+
+library(knitr)
+kable(singlehouse_data, 
+      caption = "Detailní informace o bloku s jedinou domácností",
+      booktabs = TRUE,
+      col.names = hezke_popisky[zajimave_sloupce])
+#boxplot porovnání příjmů
+boxplot(income_k ~ skupina, data = data,
+        main = "Srovnání mediánového příjmu",
+        xlab = "Skupina bloků",
+        ylab = hezke_popisky["income_k"],
+        col = c("#FFD700", "#C0C0C0"), # Zlatá pro nejdražší, stříbrná pro ostatní
+        las = 1)
+
+#tabulka procentuálního zastoupení pro vzdáelnost od oceánu (vydělíme součtem řádků pro procenta)
+tabulka_more <- prop.table(table(data$skupina, data$ocean_proximity), 1) * 100
+
+#vypis tabulky
+kable(tabulka_more, digits = 1, 
+      caption = "Procentuální zastoupení kategorií vzdálenosti od oceánu [%]",
+      booktabs = TRUE)
+```
+
+Na mapě geografického rozdělení je zřejmá centralizace oněch nejdražších bloků blízko Los Angeles a San Francisca a zároveň blízko oceánu. Informace o bloku s onou jednou domácností jsou vidět v tabulce: v domácnosti je 8 místností, ale pouze 1 ložnice a žije tam 13 lidí. Dům je starý 52 let a mediánový roční příjem v domácnosti dosáhl stropu, je tedy vyšší než 150 000 USD. Z boxplotu mediánového příjmu nejdražších a ostatních bloků je zřejmá souvislost mezi oním mediánovým příjmem a mediánovou cenou domácností: medián mediánového příjmu je u nejdražších výrazně vyšší. Navíc první kvantil u nejdražších leží dokonce nad třetím kvantilem u ostatních, rozdíl je tedy markantní. U nejdražších nejsou žádní "outliers" nad "fousky" box plotu, což je dáno zastropováním mediánového příjmu. U ostatních je těchto "outliers" poměrně dost, což se však dá očekávat, vzhledem k tomu, že do jedné skupiny zahrnujeme všechny krom těch úplně nejdražších (tedy rozptyl dat musí být větší). Tyto grafy tedy naznačují, že vzetí prvních 10 bloků z nejdražších v minulé části nebyl úplně věrohodný způsob prezentace dat. Z poslední tabulky lze snadno vyčíst vliv oceánu na tuto problematiku - procentuální zastoupení nejdražších bloků v blízkosti moře je výrazně vyšší, než u zbytku. Naopak vnitrozemní bloky mají výrazně vyšší procentuální zastoupení u ostatních oproti u nejdražších.
+
+## 5. část
+
+*Vhodnými statistikami, tabulkami a obrázky popište celý soubor dat. Především se zaměřte na vztah proměnných k mediánové ceně domácnosti (vynechte longitude a latitude).*
+
+```{r vztah_pricek_a_zbytku, echo = FALSE, message=FALSE, warning=FALSE}
+
+#číselné sloupce bez latitude, longitude a median_house_value
+ciselne_sloupce <- sapply(data, is.numeric)
+data_num <- data[, ciselne_sloupce]
+data_num <- data_num[, !names(data_num) %in% c("longitude", "latitude", "median_house_value","median_income")]
+
+#korelace všech proměnných vůči 'price_k'
+korelace <- cor(data_num)
+korelace_s_cenou <- sort(korelace[, "price_k"], decreasing = TRUE)
+names(korelace_s_cenou) <- hezke_popisky[names(korelace_s_cenou)]
+
+#tabulka korelací
+library(knitr)
+kable(as.matrix(korelace_s_cenou), 
+      col.names = c("Korelační koeficient"),
+      caption = "Korelace proměnných s mediánovou cenou domu",
+      digits = 3,
+      booktabs = TRUE)
+
+#graficky scatterplot, boxplot
+library(ggplot2)
+library(gridExtra) #pro spojení dvou grafů vedle sebe
+
+#scatterplot: příjem a cena - nejsilnější vztah
+p1 <- ggplot(data, aes(x = income_k, y = price_k)) +
+  geom_point(alpha = 0.1, color = "darkblue", size = 0.5) +
+  geom_smooth(method = "lm", formula = y ~ x, color = "red", se = FALSE) + # Přidáme trendovou čáru
+  labs(title = "Vliv příjmu na cenu",
+       x = hezke_popisky["income_k"], 
+       y = hezke_popisky["price_k"]) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold")
+  )
+
+#boxplot: lokalita a cena
+p2 <- ggplot(data, aes(x = ocean_proximity, y = price_k, fill = ocean_proximity)) +
+  geom_boxplot(outlier.shape = 1, outlier.size = 1, outlier.alpha = 0.3) +
+  labs(title = "Vliv vzdálenosti od oceánu na cenu",
+       x = NULL, #osa x je jasná z popisků
+       y = NULL) + #osu y sdílíme s prvním grafem
+  theme_minimal() +
+  theme(legend.position = "none",
+        axis.text.x = element_text(angle = 45, hjust = 1), #naklonění popisků
+        plot.title = element_text(hjust = 1.1, face = "bold")) 
+
+#oba grafy vedle sebe
+grid.arrange(p1, p2, ncol = 2)
+```
+
+V této části jsem software nechal spočítat Pearsonův korelační koeficient všech numerických veličin s ústřední veličinou "Mediánová cena (domácnosti)" - výsledky jsou vidět v tabulce 7. Ignoruje první řádek, který z definice korelačního koeficientu vyšel 1, je vidět jednoznačně nejvyšší korelace mezi výškou příjmu a onou cenou domácnosti. Blíže je pak tento vztah vidět v levém grafu pod tabulkou. Scatterplot (spolu s lineární křivkou) krásně prozrazuje téměř přímo úměrný vztah mezi těmito dvěma veličinami. Tato statistika nám tedy zřejmě potvrzuje triviální domněnku, že lidé s větším příjmem kupují dražší domy. Můžeme si opět povšimnout zastropování ceny domácnosti ve scatterplotu. Zbylé korelační koeficienty vyšly v absolutní hodnotě malé, budeme z nich těžko něco soudit. I když, jak by se dalo čekat, je zde kladná korelace s veličinami celkový a průměrný počet místností v domácnosti - dražší domácnosti, zdá se, mají v průměru větší průměrný počet místností. Co se týče kategoriálních veličin, zdálo se mi nejrozumnější zaměřit se na vztah vzdálenosti od oceánu a mediánové ceny. Vzdálenost od SF a LA se navzájem ruší, to by dávalo větší smysl rozebírat ve studii zahrnující pouze aglomeraci jednoho z těchto měst. Vliv vzdálenosti od oceánu lze tedy vidět napravo na krabicových grafech: medián ceny v rámci jednotlivých kategoríí jednoznačně roste s klesající vzdáleností od moře. Nejen medián, analogicky roste i například třetí kvantil. Dále si lze povšimnout, že v kategorii "Vnitrozemí" je krabice daleko "nižší" - je zde mnohem menší rozptyl cen domácností, než v těch kategoriích "blízko vody". Malá výška této krabice pak vede k přítomnosti spoustu odlehlých hodnot mimo "fousky" krabicového grafu.
+
+## 6.-8. část
+
+Tyto části jsem přeskočil, neboť nebyly povinné.
+
+## 9. část
+
+*Nastavte si generátor náhodných čísel svým studentským číslem. Rozdělte dataset náhodně na trénovací (80 %) a testovací (zbylých 20 %).*
+
+```{r trenovaci_testovaci}
+#nastavení seedu pomocí mého UKČO
+set.seed(22181801) 
+n <- nrow(data)
+trenovaci_indexy <- sample(1:n, size = round(0.8 * n))
+
+#rozdělení datasetu
+train_data <- data[trenovaci_indexy, ]   #80 % trénovacích
+test_data  <- data[-trenovaci_indexy, ]  #20 % testovacích
+```
+
+## 10. část
+
+*Vezměte data z trénovací sady. Nalezněte přímku a jinou parametricky zadanou křivku, která nejlépe prokládá vztah mezi mediánovou cenou a příjmem domácnosti. Pro zpestření (tedy nepovinné) zkuste proložit různými přímkami (křivkami) dle nějaké binární proměnné. Odhadněte si průměrné rozptýlení okolo křivky pomocí* $$\frac{1}{n} \sum_{i=1}^{n} \left( Y_i - g(X_i, \hat{\beta}) \right)^2,$$ *kde $Y_i$ je mediánová cena domácnosti, $X_i$ je mediánový příjem domácnosti, $g(\cdot, \hat{\beta})$ je ona optimální křivka a $i = 1, \dots, n$ jsou indexy domácností v trénovacím datasetu. Která křivka dosahuje nejnižšího rozptýlení?*
+
+```{r trenovaci_regrese}
+
+#model 1: přímka
+model_lin <- lm(price_k ~ income_k, data = train_data)
+
+#model 2: parabola (jiná parametrická křivka)
+model_quad <- lm(price_k ~ poly(income_k, 2, raw = TRUE), data = train_data)
+
+#model 3: dvě přímky podle lokality (binární proměnná closer_to - BONUS)
+model_binary <- lm(price_k ~ income_k * closer_to, data = train_data)
+
+#funkce pro výpočet průměrného rozptýlení okolo křivky
+rozptyl <- function(model, data) {
+    y_hat <- predict(model, newdata = data)
+    square_error <- (data$price_k - y_hat)^2
+    return(mean(square_error))
+}
+
+#výpočet rozptylu pro trénovací data
+mse_lin    <- rozptyl(model_lin, train_data)
+mse_quad   <- rozptyl(model_quad, train_data)
+mse_binary <- rozptyl(model_binary, train_data)
+
+```
+
+```{r cast10_grafika, echo = FALSE, message=FALSE, warning=FALSE}
+
+#1.) TABULKA
+#hezké koeficienty do tabulky
+usmerni_koef <- function(model) {
+  cf <- round(coef(model), 3)
+  n <- names(cf)
+  
+  #intercept za x^0
+  n <- gsub("\\(Intercept\\)", "$x^0$", n)
+  
+  #lineární za x^1
+  n <- gsub("income_k$", "$x^1$", n)
+  
+  #kvadratické za x^1 resp. x^2
+  n <- gsub("poly\\(income_k, 2, raw = TRUE\\)1", "$x^1$", n)
+  n <- gsub("poly\\(income_k, 2, raw = TRUE\\)2", "$x^2$", n)
+  
+  paste(n, cf, sep = ": ", collapse = " | ")
+}
+
+tab_mse_koef <- data.frame(
+  Model = c("Lineární (přímka)", 
+            "Kvadratický (parabola)", 
+            "Binární (blíže SF/LA)"),
+  
+  "Rozptýlení (MSE)" = c(
+    round(rozptyl(model_lin, train_data), 2),
+    round(rozptyl(model_quad, train_data), 2),
+    round(rozptyl(model_binary, train_data), 2)
+  ),
+  
+  "Odhadnuté koeficienty" = c(
+    usmerni_koef(model_lin),
+    usmerni_koef(model_quad),
+    ""
+  ),
+  check.names = FALSE
+)
+
+library(knitr)
+kable(tab_mse_koef, 
+      align = c("l", "c", "c"),
+      caption = "Srovnání výkonnosti a koeficientů regresních modelů",
+      booktabs = TRUE)
+
+#2.) PŘÍMKA a PARABOLA
+graf1 <- ggplot(train_data, aes(x = income_k, y = price_k)) +
+      geom_point(alpha = 0.2, color = "gray") + # Původní data (světlá)
+      geom_smooth(method = "lm", aes(color = "Přímka"), se = FALSE, linewidth = 1) +
+      geom_smooth(method = "lm", formula = y ~ poly(x, 2), aes(color = "Parabola"), se = FALSE, linewidth = 1) +
+      scale_color_manual(name = "Model:", values = c("Přímka" = "blue", "Parabola" = "red")) +
+      labs(title = "Srovnání proložení lineární \n a kvadratické křivky daty",
+           x = hezke_popisky["income_k"], y = hezke_popisky["price_k"]) +
+      theme_minimal()+
+      theme(plot.title = element_text(hjust = 0.5, face = "bold"),
+            legend.position = "bottom",
+            legend.text = element_text(size = 8), 
+            legend.title = element_text(size = 9),
+            legend.key.size = unit(0.4, "cm"))
+
+#3.) BINÁRNÍ PŘÍMKY
+graf2 <- ggplot(train_data, aes(x = income_k, y = price_k, color = closer_to)) +
+      geom_point(alpha = 0.08, size = 0.6) + #průhledné body pro vyniknutí přímek
+      geom_smooth(method = "lm", formula = y ~ x, se = FALSE, linewidth = 1) +
+      
+      scale_color_manual(values = c("Los Angeles" = "orange", "San Francisco" = "lightblue")) +
+      labs(title = "Vztah příjmu a ceny \n dle bližší metropole",
+           x = hezke_popisky["income_k"],
+           y = hezke_popisky["price_k"],
+           color = "Bližší metropole:") +
+      
+      theme_minimal() +
+      theme(plot.title = element_text(hjust = 0.5, face = "bold"),
+            legend.position = "bottom",
+            legend.margin = margin(t = 0, r = 0, b = 0, l = -20),
+            legend.text = element_text(size = 8), 
+            legend.title = element_text(size = 9),
+            legend.key.size = unit(0.4, "cm"))
+  
+grid.arrange(graf1, graf2, ncol = 2)
+```
+
+V této části jsem se dle zadání věnoval pouze těm 80 % dat z trénovací sady. Nejdříve jsem spočítal koeficienty jednotlivých přímek (a jedné paraboly) a následně jsem spočítal vzorečkem pro MSE průměrné rozptýlení okolo křivky pro všechny tyto modely (viz. blok kódu výše). Výsledky jednotlivých rozptýlení můžeme vidět v tabulce. Nejmenším rozptýlením disponuje dle očekávání parabola, nicméně rozdíl v těch hodnotách (i ve tvaru křivek) je téměř zanedbatelný a lineární regrese se tedy zdá být dostačující. Při pohledu na levý scatterplot je vidět, že lineární i kvadratický model se pro většinu hodnot příliš neliší, největší rozdíl začíná být ve vyšších hodnotách příjmů. Zakřivení paraboly je ale zkreslené zastropováním hodnot, jinak by ty hodnoty (nejspíše) pokračovaly ve víceméně lineárním růstu. Křivky proložené daty na základě binární proměnné "closer_to" se lehce liší - spodní hodnoty LA jsou výše než spodní hodnoty SF, což značí, že v chudších čtvrtích SF jsou domy vzhledem k příjmu o něco levnější, než v LA. Modrá přímka SF má však větší sklon a tak značí větší vliv příjmu na cenu nemovitosti: stejný přírůstek výšky platu zvyšuje více cenu nemovitosti v SF než v LA.
+
+## 11. část
+
+*Vezměte data z testovací sady. Pro danou hodnotu příjmu (a kategoriální proměnné) predikujte pomocí odhadnuté přímky (křivky) cenu domácnosti. Zvolte vhodnou souhrnnou metriku měřící vzdálenost vaší predikce od skutečné ceny domácnosti. Která křivka dle této metriky vychází nejlépe? Jak by obstálo řešení, ve kterém byste predikovali pouze průměrnou hodnotou mediánové ceny domácnosti (tj. vodorovnou přímkou)?*
+
+```{r testovaci_predikce}
+#máme modely z minulé části, pomocí nich teď predikujeme testovací data
+test_pred_lin    <- predict(model_lin,    newdata = test_data)
+test_pred_quad   <- predict(model_quad,   newdata = test_data)
+test_pred_binary <- predict(model_binary, newdata = test_data)
+
+#průměrná hodnota mediánové ceny - spočtena pouze z trénovacích dat
+prumer_train <- mean(train_data$price_k)
+test_pred_baseline <- rep(prumer_train, nrow(test_data))
+
+#spočítám vzdálenost predikce od skutečné ceny, metrika stále MSE
+mse_test_lin      <- mean((test_data$price_k - test_pred_lin)^2)
+mse_test_quad     <- mean((test_data$price_k - test_pred_quad)^2)
+mse_test_binary   <- mean((test_data$price_k - test_pred_binary)^2)
+mse_test_baseline <- mean((test_data$price_k - test_pred_baseline)^2)
+```
+
+```{r cast11_grafika, echo = FALSE}
+#vykreslení tabulky srovnávající jednotlivé modely na testovacích datech 
+srovnani_test <- data.frame(
+  Model = c("Lineární", "Kvadratický", "Binární (blízko LA x SF)", "Baseline (průměr)"),
+  "MSE na testovacích datech" = c(mse_test_lin, mse_test_quad, mse_test_binary, mse_test_baseline),
+  check.names = FALSE
+)
+
+kable(srovnani_test, digits = 2, booktabs = TRUE, caption = "Srovnání modelů na testovací sadě")
+```
+
+Nyní jsme použili modely vytvořené v minulé části pomocí trénovacích dat na naše data testovací. Metriku jsem se rozhodl zachovat stejnou jako v minulé úloze. Dle očekávání dosahuje nejvyšší přesnosti kvadratický model, lineární je pak o něco méně přesný. Rozdělení dat na ty blíže SF a ty blíže LA a následné proložení dvou přímek těmito skupinami je kvalitou někde mezi prvními dvěma možnostmi - stále jde o lineární regresi, ale vkládáme informaci navíc - informaci o bližší metropoli - což vede k lepší aproximaci. Odhadnutí průměrem má téměř dvojnásobnou velikost MSE, což potvrzuje, že mediánový příjem je pro odhad mediánové ceny nemovitosti klíčovým parametrem. Oproti výsledkům z minulé úlohy jsou MSE samozřejmě vyšší, ale jen o cca 200 (zhruba 3 %), což svědčí o dobré predikční schopnosti modelů.
+
+## 12. část
+
+*Spojte data opět dohromady (trénovací a testovací) a odhadněte ten nejlepší model (dle předchozího bodu) znovu na celých datech. Vezměte odhadnuté parametry křivky $\hat{\beta}$ a hodnoty $X_i$ a nagenerujte si náhodně nové $Y_i^{(1)}$ z normálního rozdělení se střední hodnotou $g(X_i, \hat{\beta})$ a rozptylem odhadnutým dle bodu 10 (nyní je již index $i$ chápán pro celý dataset). Odhadněte tu samou křivku znovu ale pomocí generovaných hodnot $\mathbf{Y}^{(1)}$. Zakreslete (a okomentujte) vedle sebe bodové diagramy (s proloženými křivkami) pro skutečné dvojice $(X_i, Y_i)$ a generované dvojice $(X_i, Y_i^{(1)})$.*
+
+```{r generovani_normalnich_dat}
+#spojení dat dohromady
+data_all <- rbind(train_data, test_data)
+
+#odhad nejlepšího modelu na celých datech (kvadratický)
+model_final <- lm(price_k ~ poly(income_k, 2, raw = TRUE), data = data_all)
+
+
+#střední hodnota g(Xi, beta) - predikce modelu
+mu <- predict(model_final)
+
+#rozptyl odhadnutý v bodu 10: mse_quad 
+sigma <- sqrt(mse_quad) 
+
+#generování nových hodnot Y^(1)
+data_all$price_generated <- rnorm(n = nrow(data_all), mean = mu, sd = sigma)
+
+#odhad téhož modelu na generovaných datech
+model_generated <- lm(price_generated ~ poly(income_k, 2, raw = TRUE), data = data_all)
+```
+
+```{r cast12_grafika, echo = FALSE, warning = FALSE}
+library(gridExtra)
+library(latex2exp)
+
+#graf A: skutečná data
+plot_real <- ggplot(data_all, aes(x = income_k, y = price_k)) +
+  geom_point(alpha = 0.1, color = "gray") +
+  geom_smooth(method = "lm", formula = y ~ poly(x, 2), color = "red", linewidth = 1, se = FALSE) +
+  labs(title = TeX("Skutečná data ($X_i$, $Y_i$)"), x = "Mediánový příjem", y = "Mediánová cena") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+
+#graf B: generovaná data
+plot_generated <- ggplot(data_all, aes(x = income_k, y = price_generated)) +
+  geom_point(alpha = 0.1, color = "skyblue") +
+  geom_smooth(method = "lm", formula = y ~ poly(x, 2), color = "blue", linewidth = 1, se = FALSE) +
+  labs(title = TeX("Generovaná data ($X_i$, $Y_i^{(1)}$)"), x = "Mediánový příjem", y = "Mediánová cena (generovaná)") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+
+#nalezení exetrémů (pro sjednocení měřítek)
+y_min <- min(c(data_all$price_k, data_all$price_generated), na.rm = TRUE)
+y_max <- max(c(data_all$price_k, data_all$price_generated), na.rm = TRUE)
+
+#aplikace extrémů na graf
+plot_real <- plot_real + coord_cartesian(ylim = c(y_min, y_max))
+plot_generated  <- plot_generated  + coord_cartesian(ylim = c(y_min, y_max))
+
+grid.arrange(plot_real, plot_generated, ncol = 2)
+```
+
+Nyní jsem tedy data opět spojil dohromady, použil jsem odhadnuté parametry paraboly z minulých dvou úloh a nageneroval si nový výběr z normálního rozdělení. Nagenerovanými hodnotami jsem pak znovu proložil parabolu minimalizující střední kvadratickou chybu. Na obrázku vidíme výsledek. Vlevo leží starý znamý scatterplot bodů z dat (souřadnice x: mediánový příjem v tis. USD, souřadnice y: mediánová cena v tis. [USD]) a jím proložená ona minimalizující parabola, vpravo je pak odpovídající obrázek s nagenerovanými hodnotami z normálního rozdělení (souřadnice x: mediánový příjem v tis. USD, souřadnice y: nagenerovaná mediánová cena v tis. [USD]). Na první pohled vypadají křivky velmi podobně, což značí, že náš odhad parametrů je stabilní a model zachycuje hlavní trend dat (poradí si i s náhodným šumem). Při bližším pozorování si povšimneme, že u nagenerovaných dat se vytrácejí stropy (maximum i minimum), což znamená, že hodnoty cen domů v tomto modelu nabývají záporných hodnot i hodnot vyšších, než je strop studie (500 000 USD).
+
+
+## 13. část
+
+Opět jde o nepovinnou úlohu, kterou jsem tedy přeskočil.
+
+## Závěr
+
+V rámci tohoto úkolu jsme analyzovali vztah mediánové ceny domácnosti v jednotlivých blocích v Kalifornii s dalšími proměnnými. Nalezli jsme silnou souvislost mezi geografickou polohou a touto cenou, speciálně pak fakt, že blízkost oceánu výrazně zvyšuje mediánovou cenu domácností v bloku. Dále jsme se rozsáhle věnovali proměnné mediánový roční příjem bloku a jejím vztahem k mediánové ceně domácností. Potvrdila se silná korelace mezi těmito veličinami, přičemž nejlepší přesnosti (nejnižšího MSE) dosáhl kvadratický model. Nutno podotknout, že zakřivení proložené křivky nejspíše bylo ovlivněné zastropováním maximální ceny ve studii. Zavedení binární proměnné (blíže k SF x blíže k LA) pak prozradilo strmější nárůst ceny při růstu mediánového příjmu v SF než v LA. Modely vykazovaly stabilní výsledky i na testovací sadě dat.
